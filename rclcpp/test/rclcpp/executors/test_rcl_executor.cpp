@@ -185,6 +185,20 @@ TEST(ExecutorCore, waitable_with_timers_is_offered_the_notified_entity)
   rclcpp::shutdown();
 }
 
+TEST(ExecutorCore, adding_a_node_after_shutdown_does_not_throw)
+{
+  rclcpp::init(0, nullptr);
+  auto node = std::make_shared<rclcpp::Node>("added_after_shutdown");
+  // The QoS event handlers of the subscription are registered through a wait set.
+  auto subscription = node->create_subscription<test_msgs::msg::BasicTypes>(
+    "added_after_shutdown", 1, [](const test_msgs::msg::BasicTypes &) {});
+  auto executor = make_core_executor(1u);
+  rclcpp::shutdown();
+  EXPECT_NO_THROW(executor->add_node(node));
+  EXPECT_NO_THROW(executor->spin_some());
+  EXPECT_NO_THROW(executor->remove_node(node));
+}
+
 TEST(ExecutorCore, spin_some_does_not_claim_a_second_timer_tick)
 {
   rclcpp::init(0, nullptr);
