@@ -715,3 +715,11 @@ function(test_on_all_rmws)
   ament_add_test_label(test_subscription_content_filter${target_suffix} mimick)
 endfunction()
 call_for_each_rmw_implementation(test_on_all_rmws)
+
+ament_add_ros_isolated_gtest(test_events_cbg_executor_queue executors/test_events_cbg_executor_queue.cpp
+  APPEND_LIBRARY_DIRS "${append_library_dirs}")
+if(TARGET test_events_cbg_executor_queue)
+  target_include_directories(test_events_cbg_executor_queue PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../src)
+  target_link_libraries(test_events_cbg_executor_queue ${PROJECT_NAME} test_msgs::test_msgs)
+endif()
