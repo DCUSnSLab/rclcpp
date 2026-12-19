@@ -51,6 +51,28 @@ const rcl_event_t * event_of(Waitable & handler, rcl_context_t * context)
   handler.add_to_wait_set(ws);
   return ws.events[0];
 }
+
+// Leaves only the claimed entity in the wait set, so the waitable takes the one that was notified.
+// Returns false for a timer that is no longer due.
+bool keep_only(rcl_wait_set_t & ws, const rcl_executor_item_t & item)
+{
+  auto keep = [&item](auto handles, size_t count) {
+      for (size_t i = 0; i < count; ++i) {
+        if (handles[i] != item.entity) {handles[i] = nullptr;}
+      }
+    };
+  keep(ws.subscriptions, ws.size_of_subscriptions);
+  keep(ws.guard_conditions, ws.size_of_guard_conditions);
+  keep(ws.timers, ws.size_of_timers);
+  keep(ws.clients, ws.size_of_clients);
+  keep(ws.services, ws.size_of_services);
+  keep(ws.events, ws.size_of_events);
+  bool due = true;
+  if (item.type == RCL_EXECUTOR_TIMER_OBSERVER) {
+    checked(rcl_timer_is_ready(static_cast<const rcl_timer_t *>(item.entity), &due));
+  }
+  return due;
+}
 }  // namespace
 
 struct ExecutorCore::Impl
@@ -168,7 +190,7 @@ struct ExecutorCore::Impl
           checked(rcl_executor_add(core, RCL_EXECUTOR_WAITABLE, nullptr, waitable.get(),
               group_id, &entity->id));
           entity->execute = [this, weak_entity, weak_waitable, native_waitable](
-            const rcl_executor_item_t &) {
+            const rcl_executor_item_t & item) {
               auto e = weak_entity.lock();
               auto work = weak_waitable.lock();
               if (!e || !work) {return false;}
@@ -181,8 +203,12 @@ struct ExecutorCore::Impl
                   owner.context_->get_rcl_context().get(), rcl_get_default_allocator()));
               RCPPUTILS_SCOPE_EXIT(logged(rcl_wait_set_fini(&ws), "rcl_wait_set_fini"););
               work->add_to_wait_set(ws);
-              auto result = rcl_wait(&ws, 0);
-              if (result != RCL_RET_TIMEOUT) {checked(result);}
+              if (native_waitable) {
+                if (!keep_only(ws, item)) {return false;}
+              } else {
+                auto result = rcl_wait(&ws, 0);
+                if (result != RCL_RET_TIMEOUT) {checked(result);}
+              }
               if (!work->is_ready(ws)) {return false;}
               RCPPUTILS_SCOPE_EXIT(
                 if (!native_waitable && !std::dynamic_pointer_cast<EventHandlerBase>(work)) {

@@ -83,12 +83,48 @@ public:
     callback_();
   }
 
-private:
+protected:
   rcl_timer_t timer_ = rcl_get_zero_initialized_timer();
+
+private:
   size_t index_ = 0;
   rclcpp::Clock::SharedPtr clock_;
   rclcpp::Context::SharedPtr context_;
   std::function<void()> callback_;
+};
+
+// Takes the first of its two guard conditions that the wait set reports ready.
+class GuardsAndTimerWaitable : public LegacyTimerWaitable
+{
+public:
+  explicit GuardsAndTimerWaitable(rclcpp::Node & node)
+  : LegacyTimerWaitable(node, [] {})
+  {
+    EXPECT_EQ(RCL_RET_OK, rcl_timer_cancel(&timer_));
+  }
+  size_t get_number_of_ready_guard_conditions() override {return guards.size();}
+  void add_to_wait_set(rcl_wait_set_t & wait) override
+  {
+    LegacyTimerWaitable::add_to_wait_set(wait);
+    for (size_t i = 0; i < guards.size(); ++i) {
+      ASSERT_EQ(RCL_RET_OK, rcl_wait_set_add_guard_condition(
+          &wait, &guards[i].get_rcl_guard_condition(), &slots_[i]));
+    }
+  }
+  bool is_ready(const rcl_wait_set_t & wait) override
+  {
+    for (ready_ = 0; ready_ < guards.size(); ++ready_) {
+      if (wait.guard_conditions[slots_[ready_]]) {return true;}
+    }
+    return false;
+  }
+  void execute(const std::shared_ptr<void> &) override {taken.push_back(ready_);}
+  std::array<rclcpp::GuardCondition, 2> guards;
+  std::vector<size_t> taken;
+
+private:
+  std::array<size_t, 2> slots_{};
+  size_t ready_ = 0;
 };
 }  // namespace
 
@@ -116,6 +152,30 @@ TEST(ExecutorCore, legacy_waitable_timer_wakes_repeats_and_detaches)
     work.reset();
     EXPECT_TRUE(released.expired());
     executor.remove_node(node);
+  }
+  rclcpp::shutdown();
+}
+
+// The middleware may report an entity ready that has nothing to take. A waitable with timers must
+// be offered the entity that was notified, or that notification is lost.
+TEST(ExecutorCore, waitable_with_timers_is_offered_the_notified_entity)
+{
+  rclcpp::init(0, nullptr);
+  {
+    auto node = std::make_shared<rclcpp::Node>("notified_entity");
+    auto executor = make_core_executor(1u);
+    auto work = std::make_shared<GuardsAndTimerWaitable>(*node);
+    node->get_node_waitables_interface()->add_waitable(work, nullptr);
+    executor->add_node(node);
+    executor->spin_some();
+    ASSERT_TRUE(work->taken.empty());
+    // Triggering in rmw makes the first guard condition ready without notifying the executor.
+    ASSERT_EQ(RMW_RET_OK, rmw_trigger_guard_condition(
+        rcl_guard_condition_get_rmw_handle(&work->guards[0].get_rcl_guard_condition())));
+    work->guards[1].trigger();
+    executor->spin_some();
+    EXPECT_EQ(std::vector<size_t>{1u}, work->taken);
+    executor->remove_node(node);
   }
   rclcpp::shutdown();
 }
