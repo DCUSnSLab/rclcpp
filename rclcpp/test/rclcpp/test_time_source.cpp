@@ -848,3 +848,12 @@ TEST_F(TestTimeSource, clock_sleep_until_with_ros_time_basic) {
   auto until = now + rclcpp::Duration(0, 500);
   EXPECT_TRUE(clock->sleep_until(until));
 }
+
+TEST_F(TestTimeSource, destroy_before_the_clock_thread_spins) {
+  // A cancel() that arrives before the clock thread starts to spin must still end it.
+  for (int i = 0; i < 100; ++i) {
+    rclcpp::NodeOptions options;
+    options.append_parameter_override("use_sim_time", true);
+    std::make_shared<rclcpp::Node>("short_lived_node", options);
+  }
+}
