@@ -147,7 +147,19 @@ struct ExecutorCore::Impl
     }
   }
 
+  // Another thread may shut the context down while entities are registered. Spinning ends then,
+  // as in an executor whose wait set exists already, instead of reporting the failed call.
   void sync()
+  {
+    try {
+      register_entities();
+    } catch (...) {
+      if (rclcpp::ok(owner.context_)) {throw;}
+      rcl_executor_stop(handle);
+    }
+  }
+
+  void register_entities()
   {
     std::lock_guard<std::mutex> lock(mutex);
     dirty = false;
@@ -195,12 +207,17 @@ struct ExecutorCore::Impl
               auto work = weak_waitable.lock();
               if (!e || !work) {return false;}
               auto ws = rcl_get_zero_initialized_wait_set();
-              checked(rcl_wait_set_init(&ws,
+              auto initialized = rcl_wait_set_init(&ws,
                   work->get_number_of_ready_subscriptions(),
                   work->get_number_of_ready_guard_conditions(),
                   work->get_number_of_ready_timers(), work->get_number_of_ready_clients(),
                   work->get_number_of_ready_services(), work->get_number_of_ready_events(),
-                  owner.context_->get_rcl_context().get(), rcl_get_default_allocator()));
+                  owner.context_->get_rcl_context().get(), rcl_get_default_allocator());
+              if (initialized != RCL_RET_OK && !rclcpp::ok(owner.context_)) {
+                rcl_reset_error();
+                return false;
+              }
+              checked(initialized);
               RCPPUTILS_SCOPE_EXIT(logged(rcl_wait_set_fini(&ws), "rcl_wait_set_fini"););
               work->add_to_wait_set(ws);
               if (native_waitable) {
