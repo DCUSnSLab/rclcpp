@@ -10,6 +10,7 @@ find_package(ament_index_cpp REQUIRED)
 find_package(builtin_interfaces REQUIRED)
 find_package(libstatistics_collector REQUIRED)
 find_package(rcl REQUIRED)
+find_package(rcl_executor REQUIRED)
 find_package(rcl_interfaces REQUIRED)
 find_package(rcl_logging_interface REQUIRED)
 find_package(rcl_yaml_param_parser REQUIRED)
@@ -58,6 +59,7 @@ set(${PROJECT_NAME}_SRCS
   src/rclcpp/exceptions/exceptions.cpp
   src/rclcpp/executable_list.cpp
   src/rclcpp/executor.cpp
+  src/rclcpp/executor_core.cpp
   src/rclcpp/executor_options.cpp
   src/rclcpp/executors.cpp
   src/rclcpp/executors/events_cbg_executor/events_cbg_executor.cpp
@@ -202,6 +204,7 @@ target_link_libraries(${PROJECT_NAME} PUBLIC
   builtin_interfaces::builtin_interfaces
   libstatistics_collector::libstatistics_collector
   rcl::rcl
+  rcl_executor::rcl_executor
   rcl_interfaces::rcl_interfaces
   rcl_yaml_param_parser::rcl_yaml_param_parser
   rcpputils::rcpputils
@@ -248,6 +251,7 @@ ament_export_dependencies(
   builtin_interfaces
   libstatistics_collector
   rcl
+  rcl_executor
   rcl_interfaces
   rcl_yaml_param_parser
   rcpputils

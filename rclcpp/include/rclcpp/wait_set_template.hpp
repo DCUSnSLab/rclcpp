@@ -37,6 +37,7 @@
 
 namespace rclcpp
 {
+class ExecutorCore;
 
 /// Encapsulates sets of waitable items which can be waited on as a group.
 /**
@@ -46,6 +47,9 @@ namespace rclcpp
 template<class SynchronizationPolicy, class StoragePolicy>
 class WaitSetTemplate final : private SynchronizationPolicy, private StoragePolicy
 {
+  // The rcl_executor core must preserve these slots without invoking rcl_wait.
+  friend class ExecutorCore;
+
 public:
   RCLCPP_SMART_PTR_DEFINITIONS_NOT_COPYABLE(WaitSetTemplate)
 

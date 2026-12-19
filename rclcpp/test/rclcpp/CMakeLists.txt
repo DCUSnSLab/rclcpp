@@ -716,6 +716,18 @@ function(test_on_all_rmws)
 endfunction()
 call_for_each_rmw_implementation(test_on_all_rmws)
 
+ament_add_ros_isolated_gtest(test_rcl_executor
+  executors/test_rcl_executor.cpp executors/test_waitable.cpp)
+if(TARGET test_rcl_executor)
+  target_link_libraries(test_rcl_executor ${PROJECT_NAME} test_msgs::test_msgs)
+endif()
+
+ament_add_ros_isolated_gtest(test_rcl_executor_errors executors/test_rcl_executor_errors.cpp
+  APPEND_LIBRARY_DIRS "${append_library_dirs}")
+if(TARGET test_rcl_executor_errors)
+  target_link_libraries(test_rcl_executor_errors ${PROJECT_NAME} mimick)
+endif()
+
 ament_add_ros_isolated_gtest(test_events_cbg_executor_queue executors/test_events_cbg_executor_queue.cpp
   APPEND_LIBRARY_DIRS "${append_library_dirs}")
 if(TARGET test_events_cbg_executor_queue)
