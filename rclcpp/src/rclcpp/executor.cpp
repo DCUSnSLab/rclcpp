@@ -697,6 +697,8 @@ Executor::collect_entities()
   this->collector_.update_collections();
   auto callback_groups = this->collector_.get_all_callback_groups();
   rclcpp::executors::build_entities_collection(callback_groups, collection);
+  // Blocked entities of a callback group that was removed are not executed any more.
+  impl_->keep_only(callback_groups);
 
   // Make a copy of notify waitable so we can continue to mutate the original
   // one outside of the execute loop.
@@ -802,12 +804,13 @@ Executor::get_next_ready_executable(AnyExecutable & any_executable)
   // entities collection must be rebuilt so the group is excluded from the next
   // wait. Otherwise a level-triggered entity wakes the wait set immediately and
   // the calling thread busy waits until the callback group is released.
-  auto can_be_taken_from = [this](const rclcpp::CallbackGroup::SharedPtr & callback_group) {
+  auto can_be_taken_from = [this](
+    const auto & entity,
+    const rclcpp::CallbackGroup::SharedPtr & callback_group) {
       if (!callback_group || !callback_group->can_be_taken_from()) {
         entities_need_rebuild_.store(true);
-        return false;
       }
-      return true;
+      return callback_group && impl_->take_or_block(entity, callback_group);
     };
 
   if (!valid_executable) {
@@ -821,7 +824,9 @@ Executor::get_next_ready_executable(AnyExecutable & any_executable)
       auto entity_iter = current_collection_.timers.find(timer->get_timer_handle().get());
       if (entity_iter != current_collection_.timers.end()) {
         auto callback_group = entity_iter->second.callback_group.lock();
-        if (!can_be_taken_from(callback_group)) {
+        if (!can_be_taken_from(timer, callback_group)) {
+          // A blocked timer is executed from the blocked entities, not from this wait result.
+          wait_result_->clear_timer_with_index(current_timer_index);
           current_timer_index++;
           continue;
         }
@@ -851,7 +856,7 @@ Executor::get_next_ready_executable(AnyExecutable & any_executable)
         subscription->get_subscription_handle().get());
       if (entity_iter != current_collection_.subscriptions.end()) {
         auto callback_group = entity_iter->second.callback_group.lock();
-        if (!can_be_taken_from(callback_group)) {
+        if (!can_be_taken_from(subscription, callback_group)) {
           continue;
         }
         any_executable.subscription = subscription;
@@ -867,7 +872,7 @@ Executor::get_next_ready_executable(AnyExecutable & any_executable)
       auto entity_iter = current_collection_.services.find(service->get_service_handle().get());
       if (entity_iter != current_collection_.services.end()) {
         auto callback_group = entity_iter->second.callback_group.lock();
-        if (!can_be_taken_from(callback_group)) {
+        if (!can_be_taken_from(service, callback_group)) {
           continue;
         }
         any_executable.service = service;
@@ -883,7 +888,7 @@ Executor::get_next_ready_executable(AnyExecutable & any_executable)
       auto entity_iter = current_collection_.clients.find(client->get_client_handle().get());
       if (entity_iter != current_collection_.clients.end()) {
         auto callback_group = entity_iter->second.callback_group.lock();
-        if (!can_be_taken_from(callback_group)) {
+        if (!can_be_taken_from(client, callback_group)) {
           continue;
         }
         any_executable.client = client;
@@ -899,7 +904,7 @@ Executor::get_next_ready_executable(AnyExecutable & any_executable)
       auto entity_iter = current_collection_.waitables.find(waitable.get());
       if (entity_iter != current_collection_.waitables.end()) {
         auto callback_group = entity_iter->second.callback_group.lock();
-        if (!can_be_taken_from(callback_group)) {
+        if (!can_be_taken_from(waitable, callback_group)) {
           continue;
         }
         any_executable.waitable = waitable;
@@ -909,6 +914,10 @@ Executor::get_next_ready_executable(AnyExecutable & any_executable)
         break;
       }
     }
+  }
+
+  if (!valid_executable) {
+    valid_executable = impl_->get_next_blocked(any_executable);
   }
 
   if (any_executable.callback_group) {
