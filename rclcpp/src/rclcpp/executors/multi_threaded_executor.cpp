@@ -116,11 +116,6 @@ MultiThreadedExecutor::run([[maybe_unused]] size_t this_thread_number)
         return;
       }
       if (!get_next_executable(any_exec, next_exec_timeout_)) {
-        // Woken with nothing this thread may run: the work is in groups other threads are
-        // running. Leave those out of the next wait, or it returns at once, over and over.
-        if (wait_result_ && wait_result_->kind() == WaitResultKind::Ready) {
-          entities_need_rebuild_.store(true);
-        }
         continue;
       }
     }
