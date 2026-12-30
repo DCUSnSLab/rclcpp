@@ -200,8 +200,8 @@ struct ExecutorCore::Impl
           bool native_waitable = waitable->get_number_of_ready_timers() > 0;
           // Users can remove these from the group while they are pending, which notifies no one.
           bool removable =
-          !std::dynamic_pointer_cast<experimental::SubscriptionIntraProcessBase>(waitable) &&
-          !std::dynamic_pointer_cast<EventHandlerBase>(waitable);
+            !std::dynamic_pointer_cast<experimental::SubscriptionIntraProcessBase>(waitable) &&
+            !std::dynamic_pointer_cast<EventHandlerBase>(waitable);
           std::weak_ptr<Entity> weak_entity = entity;
           Waitable::WeakPtr weak_waitable = waitable;
           checked(rcl_executor_add(core, RCL_EXECUTOR_WAITABLE, nullptr, waitable.get(),
