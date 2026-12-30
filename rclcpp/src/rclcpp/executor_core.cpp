@@ -21,6 +21,7 @@
 #include "rcl_executor/trace.h"
 #include <rclcpp/event_handler.hpp>
 #include <rclcpp/exceptions.hpp>
+#include <rclcpp/experimental/subscription_intra_process_base.hpp>
 #include <rclcpp/logging.hpp>
 #include <rcpputils/scope_exit.hpp>
 #include "executor_implementation.hpp"
@@ -197,15 +198,24 @@ struct ExecutorCore::Impl
           entity->object = waitable;
           entity->group = group;
           bool native_waitable = waitable->get_number_of_ready_timers() > 0;
+          // Users can remove these from the group while they are pending, which notifies no one.
+          bool removable =
+          !std::dynamic_pointer_cast<experimental::SubscriptionIntraProcessBase>(waitable) &&
+          !std::dynamic_pointer_cast<EventHandlerBase>(waitable);
           std::weak_ptr<Entity> weak_entity = entity;
           Waitable::WeakPtr weak_waitable = waitable;
           checked(rcl_executor_add(core, RCL_EXECUTOR_WAITABLE, nullptr, waitable.get(),
               group_id, &entity->id));
-          entity->execute = [this, weak_entity, weak_waitable, native_waitable](
+          entity->execute = [this, weak_entity, weak_waitable, native_waitable, removable](
             const rcl_executor_item_t & item) {
               auto e = weak_entity.lock();
               auto work = weak_waitable.lock();
               if (!e || !work) {return false;}
+              auto in_group = [&work](const Waitable::SharedPtr & other) {return other == work;};
+              if (removable) {
+                auto group = e->group.lock();
+                if (!group || !group->find_waitable_ptrs_if(in_group)) {return false;}
+              }
               auto ws = rcl_get_zero_initialized_wait_set();
               auto initialized = rcl_wait_set_init(&ws,
                   work->get_number_of_ready_subscriptions(),
